@@ -1,0 +1,6 @@
+# Shërbimi CT 106 (Lessons) — skedarët e varësive, build-it dhe sekretet lokale
+node_modules/
+dist/
+dist-test/
+.env
+*.log

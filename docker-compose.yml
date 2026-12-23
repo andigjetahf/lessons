@@ -1,0 +1,41 @@
+# ==============================================================================
+# CT 106: CyberRange Lessons Service (192.168.200.22:5080)
+# Shërbim i dedikuar për materialet teorike (Markdown/tekst, PDF, linqe)
+# sipas kategorive dhe sfidave, me ndërlidhje drejt Core-Backend dhe Sia AI.
+# ==============================================================================
+
+services:
+  lessons-db:
+    image: postgres:16-alpine
+    container_name: ctf_lessons_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${LESSONS_DB_USER:-ctf_lessons}
+      POSTGRES_PASSWORD: ${LESSONS_DB_PASSWORD:-ctf_lessons_secret_2026}
+      POSTGRES_DB: ${LESSONS_DB_NAME:-ctf_lessons_db}
+      TZ: Europe/Tirane
+    volumes:
+      - lessons_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${LESSONS_DB_USER:-ctf_lessons} -d ${LESSONS_DB_NAME:-ctf_lessons_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  lessons-service:
+    build: .
+    container_name: ctf_lessons_service
+    restart: unless-stopped
+    depends_on:
+      lessons-db:
+        condition: service_healthy
+    ports:
+      - "5080:5080"
+    env_file: .env
+    environment:
+      TZ: Europe/Tirane
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  lessons_pg_data:

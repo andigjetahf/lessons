@@ -1,0 +1,213 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Material teorik (për kategori sfide ose për një sfidë specifike).
+// `pdfData` ruhet si BYTEA në DB për lehtësi backup/restore unifikuar (pa volume skedarësh shtesë).
+model Lesson {
+  id                  String                  @id @default(uuid())
+  title               String
+  summary             String                  @default("")
+  content             String                  @db.Text
+  category            String                  @default("GENERAL")
+  extraCategories     String[]                @default([]) @map("extra_categories")
+  challengeSlug       String?                 @map("challenge_slug")
+  extraChallengeSlugs String[]                @default([]) @map("extra_challenge_slugs")
+  challengeName       String?                 @map("challenge_name")
+  difficulty          String                  @default("Easy")
+  targetTeam          String?                 @map("target_team")
+  links               Json                    @default("[]")
+  pdfFileName         String?                 @map("pdf_file_name")
+  pdfMimeType         String?                 @map("pdf_mime_type")
+  pdfSizeBytes        Int?                    @map("pdf_size_bytes")
+  pdfData             Bytes?                  @map("pdf_data")
+  isPublished         Boolean                 @default(true) @map("is_published")
+  shareWithSia        Boolean                 @default(true) @map("share_with_sia")
+  sortOrder           Int                     @default(0) @map("sort_order")
+  createdBy           String?                 @map("created_by")
+  createdAt           DateTime                @default(now()) @map("created_at")
+  updatedAt           DateTime                @updatedAt @map("updated_at")
+  progress            LessonProgress[]
+  wikiEntries         LessonWikiEntry[]
+  tutorials           LessonTutorial[]
+  exercises           LessonExercise[]
+  exerciseAttempts    LessonExerciseAttempt[]
+  quizQuestions       LessonQuizQuestion[]
+  quizAttempts        LessonQuizAttempt[]
+
+  @@index([isPublished, category, sortOrder])
+  @@index([challengeSlug])
+  @@map("lessons")
+}
+
+// Ndjekje e progresit për mësim: seksionet e lexuara (Kurrikula/Wiki/Tutoriale),
+// përqindja totale e kombinuar me Ushtrimet & Testin, dhe statusi i shpërblimit (+100 pikë mbi 75%).
+model LessonProgress {
+  id              String    @id @default(uuid())
+  lessonId        String    @map("lesson_id")
+  userId          String    @map("user_id")
+  curriculumRead  Boolean   @default(false) @map("curriculum_read")
+  wikiRead        Boolean   @default(false) @map("wiki_read")
+  tutorialRead    Boolean   @default(false) @map("tutorial_read")
+  progressPercent Int       @default(0) @map("progress_percent")
+  rewardAwarded   Boolean   @default(false) @map("reward_awarded")
+  rewardedAt      DateTime? @map("rewarded_at")
+  completedAt     DateTime  @default(now()) @map("completed_at")
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, userId])
+  @@index([userId])
+  @@map("lesson_progress")
+}
+
+// Artikuj Wiki bashkëpunues (lidhje granulare sipas mësimit, kategorisë dhe/ose sfidës).
+// Studentët mund të shtojnë ose propozojnë editime (`parentEntryId`), ndërsa versioni i vjetër
+// i miratuar mbetet i dukshëm për publikun derisa Admini ta miratojë (`APPROVED`).
+// Draftet e editimeve të miratuara kalojnë në `MERGED` për gjurmim auditimi dhe shpërblim +200 pikë.
+model LessonWikiEntry {
+  id                 String    @id @default(uuid())
+  lessonId           String?   @map("lesson_id")
+  category           String?
+  challengeSlug      String?   @map("challenge_slug")
+  parentEntryId      String?   @map("parent_entry_id")
+  title              String
+  content            String    @db.Text
+  authorId           String    @map("author_id")
+  authorUsername     String    @map("author_username")
+  authorDisplayName  String    @map("author_display_name")
+  status             String    @default("PENDING") // PENDING | APPROVED | MERGED | REJECTED
+  editedByAdmin      Boolean   @default(false) @map("edited_by_admin")
+  adminNote          String?   @map("admin_note")
+  reviewedBy         String?   @map("reviewed_by")
+  reviewedAt         DateTime? @map("reviewed_at")
+  rewardAwarded      Boolean   @default(false) @map("reward_awarded")
+  rewardedAt         DateTime? @map("rewarded_at")
+  rewardPoints       Int       @default(0) @map("reward_points")
+  rewardAdjustmentId String?   @map("reward_adjustment_id")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  lesson Lesson? @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  @@index([lessonId, status])
+  @@index([category, challengeSlug, status])
+  @@index([challengeSlug, status])
+  @@index([authorId, status])
+  @@index([parentEntryId])
+  @@map("lesson_wiki_entries")
+}
+
+// Tutoriale vektoriale SVG / interaktive (lidhje granulare sipas mësimit, kategorisë dhe/ose sfidës).
+model LessonTutorial {
+  id            String   @id @default(uuid())
+  lessonId      String?  @map("lesson_id")
+  category      String?
+  challengeSlug String?  @map("challenge_slug")
+  title         String
+  subtitle      String   @default("")
+  scenarioKey   String?  @map("scenario_key") // http-devtools | dom-xss | input-validation | jwt-red | jwt-blue
+  steps         Json?
+  sortOrder     Int      @default(0) @map("sort_order")
+  isPublished   Boolean  @default(true) @map("is_published")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  lesson Lesson? @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  @@index([lessonId, isPublished, sortOrder])
+  @@index([category, challengeSlug, isPublished])
+  @@map("lesson_tutorials")
+}
+
+// Ushtrime praktike (përllogaritje ose syntax check) me lidhje granulare kategori/sfidë.
+model LessonExercise {
+  id             String                  @id @default(uuid())
+  lessonId       String?                 @map("lesson_id")
+  category       String?
+  challengeSlug  String?                 @map("challenge_slug")
+  title          String
+  prompt         String                  @db.Text
+  exerciseType   String                  @default("SYNTAX_CHECK") @map("exercise_type") // CALCULATION | SYNTAX_CHECK
+  validationMode String                  @default("EXACT") @map("validation_mode") // EXACT | NUMBER | CONTAINS | REGEX
+  expectedAnswer String                  @map("expected_answer")
+  hint           String?
+  explanation    String?
+  sortOrder      Int                     @default(0) @map("sort_order")
+  isPublished    Boolean                 @default(true) @map("is_published")
+  createdAt      DateTime                @default(now()) @map("created_at")
+  updatedAt      DateTime                @updatedAt @map("updated_at")
+  attempts       LessonExerciseAttempt[]
+
+  lesson Lesson? @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  @@index([lessonId, isPublished, sortOrder])
+  @@index([category, challengeSlug, isPublished])
+  @@map("lesson_exercises")
+}
+
+// Ruajtja e statusit/progresit të ushtrimeve për student (pa ndikuar pikët CTF).
+model LessonExerciseAttempt {
+  id            String    @id @default(uuid())
+  lessonId      String?   @map("lesson_id")
+  exerciseId    String    @map("exercise_id")
+  userId        String    @map("user_id")
+  isSolved      Boolean   @default(false) @map("is_solved")
+  lastAnswer    String    @default("") @map("last_answer")
+  attemptsCount Int       @default(0) @map("attempts_count")
+  solvedAt      DateTime? @map("solved_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  lesson   Lesson?        @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  exercise LessonExercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  @@unique([exerciseId, userId])
+  @@index([lessonId, userId])
+  @@map("lesson_exercise_attempts")
+}
+
+// Pyetje testi me alternativa (lidhje granulare kategori/sfidë).
+model LessonQuizQuestion {
+  id            String   @id @default(uuid())
+  lessonId      String?  @map("lesson_id")
+  category      String?
+  challengeSlug String?  @map("challenge_slug")
+  question      String   @db.Text
+  options       Json     @default("[]")
+  correctIndex  Int      @map("correct_index")
+  explanation   String?
+  sortOrder     Int      @default(0) @map("sort_order")
+  isPublished   Boolean  @default(true) @map("is_published")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  lesson Lesson? @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  @@index([lessonId, isPublished, sortOrder])
+  @@index([category, challengeSlug, isPublished])
+  @@map("lesson_quiz_questions")
+}
+
+// Historiku i thjeshtë i progresit të testeve për student (pa ndikuar pikët CTF).
+model LessonQuizAttempt {
+  id             String   @id @default(uuid())
+  lessonId       String?  @map("lesson_id")
+  userId         String   @map("user_id")
+  score          Int
+  totalQuestions Int      @map("total_questions")
+  passed         Boolean  @default(false)
+  answers        Json     @default("[]")
+  submittedAt    DateTime @default(now()) @map("submitted_at")
+
+  lesson Lesson? @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  @@index([lessonId, userId, submittedAt])
+  @@map("lesson_quiz_attempts")
+}
